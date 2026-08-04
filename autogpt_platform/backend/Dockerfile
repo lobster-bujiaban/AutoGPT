@@ -11,6 +11,15 @@ WORKDIR /app
 
 RUN echo 'Acquire::http::Pipeline-Depth 0;\nAcquire::http::No-Cache true;\nAcquire::BrokenProxy true;\n' > /etc/apt/apt.conf.d/99fixbadproxy
 
+# Use China Debian mirrors (deb.debian.org often returns 502 in restricted networks)
+RUN if [ -f /etc/apt/sources.list.d/debian.sources ]; then \
+      sed -i 's/deb.debian.org/mirrors.tuna.tsinghua.edu.cn/g; s/security.debian.org/mirrors.tuna.tsinghua.edu.cn/g' /etc/apt/sources.list.d/debian.sources; \
+    fi \
+    && if [ -f /etc/apt/sources.list ]; then \
+      sed -i 's/deb.debian.org/mirrors.tuna.tsinghua.edu.cn/g; s/security.debian.org/mirrors.tuna.tsinghua.edu.cn/g' /etc/apt/sources.list; \
+    fi \
+    && echo 'Acquire::Retries "5";' > /etc/apt/apt.conf.d/80-retries
+
 # Install Node.js repository key and setup
 RUN apt-get update --allow-releaseinfo-change --fix-missing \
     && apt-get install -y curl ca-certificates gnupg \
@@ -19,27 +28,34 @@ RUN apt-get update --allow-releaseinfo-change --fix-missing \
     && echo "deb [signed-by=/etc/apt/keyrings/nodesource.gpg] https://deb.nodesource.com/node_20.x nodistro main" | tee /etc/apt/sources.list.d/nodesource.list
 
 # Update package list and install Python, Node.js, and build dependencies
-RUN apt-get update \
-    && apt-get install -y \
-    python3.13 \
-    python3.13-dev \
-    python3.13-venv \
-    python3-pip \
-    build-essential \
-    libpq5 \
-    libz-dev \
-    libssl-dev \
-    postgresql-client \
-    nodejs \
-    && rm -rf /var/lib/apt/lists/*
+RUN for i in 1 2 3 4 5; do \
+      apt-get update \
+      && apt-get install -y \
+        python3.13 \
+        python3.13-dev \
+        python3.13-venv \
+        python3-pip \
+        build-essential \
+        libpq5 \
+        libz-dev \
+        libssl-dev \
+        postgresql-client \
+        nodejs \
+      && rm -rf /var/lib/apt/lists/* \
+      && break \
+      || { echo "apt install attempt $i failed, retrying..."; sleep 8; }; \
+    done \
+    && command -v python3.13 \
+    && command -v node
 
 ENV POETRY_HOME=/opt/poetry
 ENV POETRY_NO_INTERACTION=1
 ENV POETRY_VIRTUALENVS_CREATE=true
 ENV POETRY_VIRTUALENVS_IN_PROJECT=true
 ENV PATH=/opt/poetry/bin:$PATH
+ENV PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple
 
-RUN pip3 install poetry --break-system-packages
+RUN pip3 install poetry --break-system-packages -i https://pypi.tuna.tsinghua.edu.cn/simple
 
 # Copy and install dependencies
 COPY autogpt_platform/autogpt_libs /app/autogpt_platform/autogpt_libs
@@ -62,16 +78,31 @@ WORKDIR /app/autogpt_platform/backend
 
 ENV DEBIAN_FRONTEND=noninteractive
 
+# Use China Debian mirrors (deb.debian.org often returns 502 in restricted networks)
+RUN if [ -f /etc/apt/sources.list.d/debian.sources ]; then \
+      sed -i 's/deb.debian.org/mirrors.tuna.tsinghua.edu.cn/g; s/security.debian.org/mirrors.tuna.tsinghua.edu.cn/g' /etc/apt/sources.list.d/debian.sources; \
+    fi \
+    && if [ -f /etc/apt/sources.list ]; then \
+      sed -i 's/deb.debian.org/mirrors.tuna.tsinghua.edu.cn/g; s/security.debian.org/mirrors.tuna.tsinghua.edu.cn/g' /etc/apt/sources.list; \
+    fi \
+    && echo 'Acquire::Retries "5";' > /etc/apt/apt.conf.d/80-retries
+
 # Install only what's needed for prisma migrate: Node.js and minimal Python for prisma-python
 # libatomic1: debian:13-slim no longer ships it, but the Prisma CLI's bundled
 # Node (copied from the builder, which had it via build-essential) dynamically
 # links libatomic.so.1 — without it `node` exits 127 and migrate crash-loops.
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    python3.13 \
-    python3-pip \
-    ca-certificates \
-    libatomic1 \
-    && rm -rf /var/lib/apt/lists/*
+RUN for i in 1 2 3 4 5; do \
+      apt-get update \
+      && apt-get install -y --no-install-recommends \
+        python3.13 \
+        python3-pip \
+        ca-certificates \
+        libatomic1 \
+      && rm -rf /var/lib/apt/lists/* \
+      && break \
+      || { echo "apt install attempt $i failed, retrying..."; sleep 8; }; \
+    done \
+    && command -v python3.13
 
 # Copy Node.js from builder (needed for Prisma CLI)
 COPY --from=builder /usr/bin/node /usr/bin/node
@@ -82,7 +113,7 @@ COPY --from=builder /usr/bin/npm /usr/bin/npm
 COPY --from=builder /root/.cache/prisma-python/binaries /root/.cache/prisma-python/binaries
 
 # Install prisma-client-py directly (much smaller than copying full venv)
-RUN pip3 install prisma>=0.15.0 --break-system-packages
+RUN pip3 install "prisma>=0.15.0" --break-system-packages -i https://pypi.tuna.tsinghua.edu.cn/simple
 
 COPY autogpt_platform/backend/schema.prisma ./
 COPY autogpt_platform/backend/backend/data/partial_types.py ./backend/data/partial_types.py
@@ -97,21 +128,39 @@ WORKDIR /app
 
 ENV DEBIAN_FRONTEND=noninteractive
 
+# Use China Debian mirrors (deb.debian.org often returns 502 in restricted networks)
+RUN if [ -f /etc/apt/sources.list.d/debian.sources ]; then \
+      sed -i 's/deb.debian.org/mirrors.tuna.tsinghua.edu.cn/g; s/security.debian.org/mirrors.tuna.tsinghua.edu.cn/g' /etc/apt/sources.list.d/debian.sources; \
+    fi \
+    && if [ -f /etc/apt/sources.list ]; then \
+      sed -i 's/deb.debian.org/mirrors.tuna.tsinghua.edu.cn/g; s/security.debian.org/mirrors.tuna.tsinghua.edu.cn/g' /etc/apt/sources.list; \
+    fi \
+    && echo 'Acquire::Retries "5";' > /etc/apt/apt.conf.d/80-retries
+
 # Install Python, FFmpeg, ImageMagick, and CLI tools for agent use.
 # bubblewrap provides OS-level sandbox (whitelist-only FS + no network)
 # for the bash_exec MCP tool (fallback when E2B is not configured).
 # Using --no-install-recommends saves ~650MB by skipping unnecessary deps like llvm, mesa, etc.
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    python3.13 \
-    python3-pip \
-    ffmpeg \
-    imagemagick \
-    jq \
-    ripgrep \
-    tree \
-    bubblewrap \
-    libatomic1 \
-    && rm -rf /var/lib/apt/lists/*
+# Retry apt installs: mirrors intermittently return 502 for individual packages.
+# Do NOT use --fix-missing here — it can leave broken dependency trees.
+RUN for i in 1 2 3 4 5; do \
+      apt-get update \
+      && apt-get install -y --no-install-recommends \
+        python3.13 \
+        python3-pip \
+        ffmpeg \
+        imagemagick \
+        jq \
+        ripgrep \
+        tree \
+        bubblewrap \
+        libatomic1 \
+      && rm -rf /var/lib/apt/lists/* \
+      && break \
+      || { echo "apt install attempt $i failed, retrying..."; sleep 8; }; \
+    done \
+    && command -v python3.13 \
+    && command -v ffmpeg
 
 # Copy poetry (build-time only, for `poetry install --only-root` to create entry points)
 COPY --from=builder /usr/local/lib/python3* /usr/local/lib/python3*
@@ -133,9 +182,14 @@ COPY --from=builder /root/.cache/prisma-python/binaries /root/.cache/prisma-pyth
 # Note: system chromium tracks the Debian package schedule rather than a pinned
 # Chrome for Testing release. If agent-browser requires a specific Chrome version,
 # verify compatibility against the chromium package version in the base image.
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends chromium fonts-liberation \
-    && rm -rf /var/lib/apt/lists/* \
+RUN for i in 1 2 3 4 5; do \
+      apt-get update \
+      && apt-get install -y --no-install-recommends chromium fonts-liberation \
+      && rm -rf /var/lib/apt/lists/* \
+      && break \
+      || { echo "chromium apt install attempt $i failed, retrying..."; sleep 8; }; \
+    done \
+    && command -v chromium \
     && npm install -g agent-browser \
     && rm -rf /tmp/* /root/.npm
 

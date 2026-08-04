@@ -2,6 +2,9 @@
 FROM node:22.22-alpine3.23 AS base
 WORKDIR /app
 RUN corepack enable
+# Use China npm registry during Docker builds on restricted networks
+RUN npm config set registry https://registry.npmmirror.com \
+    && pnpm config set registry https://registry.npmmirror.com
 COPY autogpt_platform/frontend/package.json autogpt_platform/frontend/pnpm-lock.yaml ./
 RUN --mount=type=cache,target=/root/.local/share/pnpm pnpm install --frozen-lockfile
 
